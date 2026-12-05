@@ -1,8 +1,8 @@
 import java.util.Base64
 
 plugins {
-    id("com.android.library") version "9.6.0-alpha06"
-    id("com.android.application") version "9.6.0-alpha06" apply false
+    id("com.android.library") version "9.6.0-alpha07"
+    id("com.android.application") version "9.6.0-alpha07" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
     id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21"
     id("org.jetbrains.dokka") version "2.3.0"
@@ -134,9 +134,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlin:kotlin-test:2.4.21")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    testImplementation("io.mockk:mockk:1.14.12")
+    testImplementation("io.mockk:mockk:1.14.13")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")
-    testImplementation("org.mockito:mockito-core:5.24.0")
+    testImplementation("org.mockito:mockito-core:5.25.0")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")

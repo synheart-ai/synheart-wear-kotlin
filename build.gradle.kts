@@ -1,11 +1,11 @@
 import java.util.Base64
 
 plugins {
-    id("com.android.library") version "9.6.0-alpha07"
-    id("com.android.application") version "9.6.0-alpha07" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
-    id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21"
-    id("org.jetbrains.dokka") version "2.3.0"
+    id("com.android.library") version "9.6.0-rc01"
+    id("com.android.application") version "9.6.0-rc01" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0"
+    id("org.jetbrains.dokka") version "2.3.1"
     id("com.google.protobuf") version "0.10.1"
     id("maven-publish")
     id("signing")
@@ -99,7 +99,7 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     // Kotlin
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.4.21")
+    implementation("org.jetbrains.kotlin:kotlin-stdlib:2.5.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
@@ -132,7 +132,7 @@ dependencies {
 
     // Testing
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.jetbrains.kotlin:kotlin-test:2.4.21")
+    testImplementation("org.jetbrains.kotlin:kotlin-test:2.5.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("io.mockk:mockk:1.14.13")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.1")

@@ -84,33 +84,13 @@ class WhoopProviderTest {
         // Given
         val expectedAuthUrl = "https://api.prod.whoop.com/oauth/oauth2/auth?client_id=test&state=123"
         val response = Response.success(OAuthAuthorizeResponse(expectedAuthUrl))
-        coEvery { mockApi.getAuthorizationUrl(any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.connect(any(), any()) } returns response
 
         // When
         val authUrl = whoopProvider.connect()
 
         // Then
         assertEquals(expectedAuthUrl, authUrl)
-        verify { sharedPrefsEditor.putString(match { it.contains("oauth_state") }, any()) }
-    }
-
-    @Test
-    fun `connect should generate and store state parameter`() = runTest {
-        // Given
-        val authUrl = "https://api.prod.whoop.com/oauth/oauth2/auth?state=abc123"
-        val response = Response.success(OAuthAuthorizeResponse(authUrl))
-        coEvery { mockApi.getAuthorizationUrl(any(), any(), any(), any(), any()) } returns response
-
-        // When
-        whoopProvider.connect()
-
-        // Then
-        verify { 
-            sharedPrefsEditor.putString(
-                match { it.contains("oauth_state") }, 
-                match { it.isNotEmpty() }
-            )
-        }
     }
 
     @Test(expected = SynheartWearException::class)
@@ -120,7 +100,7 @@ class WhoopProviderTest {
             500,
             "Server error".toResponseBody()
         )
-        coEvery { mockApi.getAuthorizationUrl(any(), any(), any(), any(), any()) } returns errorResponse
+        coEvery { mockApi.connect(any(), any()) } returns errorResponse
 
         // When
         whoopProvider.connect()
@@ -128,59 +108,10 @@ class WhoopProviderTest {
         // Then - exception thrown
     }
 
-    @Test
-    fun `connectWithCode should exchange code for user_id`() = runTest {
-        // Given
-        val code = "auth_code_123"
-        val state = "state_abc"
-        val userId = "user_456"
-        val savedState = state
-
-        every { sharedPrefs.getString(match { it.contains("oauth_state") }, any()) } returns savedState
-        
-        val callbackResponse = Response.success(
-            OAuthCallbackResponse(status = "success", userId = userId)
-        )
-        coEvery { mockApi.handleOAuthCallback(any(), any()) } returns callbackResponse
-
-        // When
-        val returnedUserId = whoopProvider.connectWithCode(code, state, cloudConfig.redirectUri)
-
-        // Then
-        assertEquals(userId, returnedUserId)
-        assertTrue(whoopProvider.isConnected())
-        assertEquals(userId, whoopProvider.getUserId())
-        verify { sharedPrefsEditor.putString("user_id", userId) }
-        verify { sharedPrefsEditor.remove(match { it.contains("oauth_state") }) }
-    }
-
+    @Suppress("DEPRECATION")
     @Test(expected = SynheartWearException::class)
-    fun `connectWithCode should throw exception on invalid state`() = runTest {
-        // Given
-        val code = "auth_code_123"
-        val state = "state_abc"
-        val differentState = "different_state"
-
-        every { sharedPrefs.getString(match { it.contains("oauth_state") }, any()) } returns differentState
-
-        // When
-        whoopProvider.connectWithCode(code, state, cloudConfig.redirectUri)
-
-        // Then - exception thrown
-    }
-
-    @Test(expected = SynheartWearException::class)
-    fun `connectWithCode should throw exception if no OAuth flow initiated`() = runTest {
-        // Given
-        val code = "auth_code_123"
-        val state = "state_abc"
-
-        every { sharedPrefs.getString(match { it.contains("oauth_state") }, any()) } returns null
-
-        // When
-        whoopProvider.connectWithCode(code, state, cloudConfig.redirectUri)
-
-        // Then - exception thrown
+    fun `connectWithCode says it is no longer supported`() = runTest {
+        whoopProvider.connectWithCode("code", "state", cloudConfig.redirectUri)
     }
 
     @Test
@@ -189,8 +120,8 @@ class WhoopProviderTest {
         val userId = "user_456"
         setPrivateField(whoopProvider, "userId", userId)
         
-        val disconnectResponse = Response.success(DisconnectResponse(status = "disconnected"))
-        coEvery { mockApi.disconnect(any(), any(), any()) } returns disconnectResponse
+        val disconnectResponse = Response.success("""{"status":"disconnected"}""".toResponseBody())
+        coEvery { mockApi.disconnect(any(), any(), any(), any(), any()) } returns disconnectResponse
 
         // When
         whoopProvider.disconnect()
@@ -202,21 +133,14 @@ class WhoopProviderTest {
     }
 
     @Test
-    fun `disconnect should clear local state even if API fails`() = runTest {
-        // Given - set up connected state
-        val userId = "user_456"
-        setPrivateField(whoopProvider, "userId", userId)
-        
-        // Mock API failure
-        coEvery { mockApi.disconnect(any(), any(), any()) } throws Exception("Network error")
+    fun `disconnect keeps the user connected when the service can't be reached`() = runTest {
+        setPrivateField(whoopProvider, "userId", "user_456")
+        coEvery { mockApi.disconnect(any(), any(), any(), any(), any()) } throws java.io.IOException("offline")
 
-        // When
-        whoopProvider.disconnect()
+        kotlin.test.assertFailsWith<SynheartWearException> { whoopProvider.disconnect() }
 
-        // Then - local state should still be cleared
-        assertFalse(whoopProvider.isConnected())
-        assertEquals(null, whoopProvider.getUserId())
-        verify { sharedPrefsEditor.remove("user_id") }
+        assertEquals("user_456", whoopProvider.getUserId())
+        verify(exactly = 0) { sharedPrefsEditor.remove("user_id") }
     }
 
     // ========== Data Fetching Tests ==========
@@ -244,7 +168,7 @@ class WhoopProviderTest {
         )
 
         val response = Response.success(recoveryEnvelope)
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // When
         val metrics = whoopProvider.fetchRecovery(
@@ -299,7 +223,7 @@ class WhoopProviderTest {
         )
 
         val response = Response.success(sleepEnvelope)
-        coEvery { mockApi.getSleepData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getSleepData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // When
         val metrics = whoopProvider.fetchSleep(
@@ -344,7 +268,7 @@ class WhoopProviderTest {
         )
 
         val response = Response.success(workoutEnvelope)
-        coEvery { mockApi.getWorkoutData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getWorkoutData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // When
         val metrics = whoopProvider.fetchWorkouts(
@@ -388,7 +312,7 @@ class WhoopProviderTest {
         )
 
         val response = Response.success(cycleEnvelope)
-        coEvery { mockApi.getCycleData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getCycleData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // When
         val metrics = whoopProvider.fetchCycles(
@@ -479,7 +403,7 @@ class WhoopProviderTest {
             404,
             "Not found".toResponseBody()
         )
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns errorResponse
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns errorResponse
 
         // When
         whoopProvider.fetchRecovery()
@@ -501,7 +425,7 @@ class WhoopProviderTest {
         )
 
         val response = Response.success(emptyEnvelope)
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // When
         val metrics = whoopProvider.fetchRecovery()
@@ -532,7 +456,7 @@ class WhoopProviderTest {
         )
 
         val response = Response.success(envelope)
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // When
         val metrics = whoopProvider.fetchRecovery()
@@ -563,7 +487,7 @@ class WhoopProviderTest {
         )
 
         val response = Response.success(envelope)
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // When
         val metrics = whoopProvider.fetchRecovery()

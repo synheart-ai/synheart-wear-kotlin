@@ -51,6 +51,12 @@ class SynheartWear(
     private var fitbitProvider: FitbitProvider? = null
     private var ouraProvider: OuraProvider? = null
 
+    /** WHOOP cloud provider; null unless WHOOP is enabled and a cloudConfig is set. */
+    val whoop: WhoopProvider? get() = whoopProvider
+
+    /** Garmin cloud provider; null unless GARMIN is enabled and a cloudConfig is set. */
+    val garmin: GarminProvider? get() = garminProvider
+
     /** Fitbit cloud provider for OAuth + data fetch via the Synheart Wear API */
     val fitbit: FitbitProvider? get() = fitbitProvider
 
@@ -514,7 +520,7 @@ class SynheartWear(
  *
  * @property code Error code for programmatic handling
  */
-class SynheartWearException(
+open class SynheartWearException(
     message: String,
     cause: Throwable? = null,
     val code: String? = null

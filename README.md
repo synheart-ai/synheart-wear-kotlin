@@ -32,11 +32,11 @@ Add the dependency to your app's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("ai.synheart:synheart-wear:0.4.5")
+    implementation("ai.synheart:synheart-wear:0.5.0")
 }
 ```
 
-> **Note**: Replace `0.4.5` with the latest release version from Maven Central.
+> **Note**: Replace `0.5.0` with the latest release version from Maven Central.
 
 ### Changelog
 
@@ -111,6 +111,7 @@ class MyApplication : Application() {
                 cloudConfig = CloudConfig(
                     baseUrl = "https://api.synheart.ai/wear",
                     appId = "your-app-id",  // Get from Synheart Dashboard
+                    apiKey = "your-app-key",  // Or signRequest, to sign each request
                     organizationId = "your-org-id",  // Optional
                     enableDebugLogging = false
                 )
@@ -658,25 +659,19 @@ override fun onNewIntent(intent: Intent?) {
     val uri = intent?.data ?: return
     if (uri.scheme != "myapp" || uri.host != "oauth") return
 
-    val code  = uri.getQueryParameter("code")  ?: return
-    val state = uri.getQueryParameter("state") ?: return
-
-    lifecycleScope.launch {
-        try {
-            val userId = synheartWear.whoop!!.connectWithCode(
-                code = code,
-                state = state,
-                redirectUri = "myapp://oauth/callback"
-            )
-            Log.d(TAG, "Connected: userId=$userId")
-        } catch (e: SynheartWearException) {
-            Log.e(TAG, "OAuth failed", e)
-        }
+    try {
+        // Null when the link is not the end of a sign-in
+        val userId = synheartWear.whoop?.handleDeepLinkCallback(uri) ?: return
+        Log.d(TAG, "Connected: userId=$userId")
+    } catch (e: SynheartWearException) {
+        Log.e(TAG, "Sign-in failed", e)
     }
 }
 ```
 
-> **Fitbit / Oura note:** the cloud delivers a `vendor_user_id` directly via deep link (the URI carries `?vendor=fitbit&user_id=…&status=success`). Pass that `user_id` as the `code` parameter to `connectWithCode(...)`.
+`GarminProvider` has the same method. The cloud exchanges the vendor's code itself, so the app never sees one.
+
+> **Fitbit / Oura note:** pass the `user_id` of the deep link as the `code` parameter to `connectWithCode(...)`.
 
 ### 4. Declare the deep link
 
@@ -723,7 +718,20 @@ if (fitbit?.isConnected() == true) {
 ### Disconnecting
 
 ```kotlin
-whoop?.disconnect()   // clears local credentials and notifies the cloud
+try {
+    whoop?.disconnect()
+} catch (e: SynheartWearException) {
+    // Not disconnected: the service refused or was unreachable. Offer a retry.
+}
+```
+
+WHOOP and Garmin stay connected when this throws, because the connection may still exist on the server. `disconnect(scope, deviceId)` returns how the service accepted it, and with `VendorDisconnectScope.DEVICE` unbinds only this device.
+
+### Connections and devices
+
+```kotlin
+val connections = whoop?.listConnections()    // every vendor, with its status
+val devices = whoop?.listDevices()?.devices  // null without a WHOOP connection
 ```
 
 ### Unified Data Access

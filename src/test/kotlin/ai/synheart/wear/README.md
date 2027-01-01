@@ -7,7 +7,7 @@ Two test patterns coexist; pick the right one for what you're verifying.
 Most existing tests (`WhoopProviderTest`, `FitbitProviderTest`, `OuraProviderTest`, etc.) use [MockK](https://mockk.io) to stub the `WearServiceAPI` Retrofit interface and inject it through the provider's internal `apiOverride` constructor. Fast, deterministic, no networking.
 
 Use this pattern for:
-- Provider state transitions (`isConnected()` before/after `connectWithCode`)
+- Provider state transitions (`isConnected()` before/after the sign-in redirect)
 - OAuth flow shape (which API method is called, with what arguments)
 - Local persistence (what gets written to `SharedPreferences`)
 - Error mapping that originates from the `Response<T>` wrapper directly
@@ -16,15 +16,16 @@ Use this pattern for:
 val mockApi = mockk<WearServiceAPI>()
 val provider = WhoopProvider(context, cloudConfig, mockApi)
 
-coEvery { mockApi.handleOAuthCallback(any(), any()) } returns
-    Response.success(OAuthCallbackResponse(status = "success", userId = "u-123"))
-provider.connectWithCode(code = "c", state = "s", redirectUri = "r")
+coEvery { mockApi.connect(any(), any()) } returns
+    Response.success(OAuthAuthorizeResponse("https://vendor.example/login"))
+provider.connect()
+provider.markConnected("u-123")
 assertTrue(provider.isConnected())
 ```
 
 ## 2. `MockWebServer` — full-stack integration tests
 
-`WhoopProviderMockServerTest` is the reference. Uses [okhttp3 MockWebServer](https://github.com/square/okhttp/tree/master/mockwebserver) to run an in-process HTTP server that real Retrofit calls go to. This exercises the **complete** path: network → HTTP transport → JSON decode → SDK error mapping.
+`VendorCloudTest` is the reference. Uses [okhttp3 MockWebServer](https://github.com/square/okhttp/tree/master/mockwebserver) to run an in-process HTTP server that real Retrofit calls go to. This exercises the **complete** path: network → HTTP transport → JSON decode → SDK error mapping.
 
 Use this pattern for:
 - Real HTTP-status → `SynheartWearException` mapping (4xx, 5xx, redirects)

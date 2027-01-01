@@ -7,8 +7,10 @@ import ai.synheart.wear.config.CloudConfig
 import ai.synheart.wear.models.DeviceAdapter
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import io.mockk.*
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -72,10 +74,8 @@ class WearServiceIntegrationTest {
     fun `complete OAuth flow from start to data fetch`() = runTest {
         // ===== Step 1: Start OAuth flow =====
         val authUrl = "https://api.prod.whoop.com/oauth/oauth2/auth?client_id=test&state=abc123"
-        val state = "abc123"
-        
         val authResponse = Response.success(OAuthAuthorizeResponse(authUrl))
-        coEvery { mockApi.getAuthorizationUrl(any(), any(), any(), any(), any()) } returns authResponse
+        coEvery { mockApi.connect(any(), any()) } returns authResponse
 
         val returnedAuthUrl = whoopProvider.connect()
 
@@ -85,21 +85,11 @@ class WearServiceIntegrationTest {
 
         // ===== Step 2: User authorizes in browser (simulated) =====
         // User logs in to WHOOP and approves
-        // WHOOP redirects back with code and state
+        // The service finishes the sign-in and returns to the app
 
-        // ===== Step 3: Exchange code for tokens =====
-        val code = "auth_code_xyz789"
+        // ===== Step 3: Handle the redirect =====
         val userId = "user_456"
-
-        // Mock state storage
-        every { sharedPrefs.getString(match { it.contains("oauth_state") }, any()) } returns state
-
-        val callbackResponse = Response.success(
-            OAuthCallbackResponse(status = "success", userId = userId)
-        )
-        coEvery { mockApi.handleOAuthCallback(any(), any()) } returns callbackResponse
-
-        val returnedUserId = whoopProvider.connectWithCode(code, state, cloudConfig.redirectUri)
+        val returnedUserId = whoopProvider.handleDeepLinkCallback(successRedirect(userId))
 
         // Verify connection successful
         assertEquals(userId, returnedUserId)
@@ -123,7 +113,7 @@ class WearServiceIntegrationTest {
         )
 
         val recoveryResponse = Response.success(recoveryEnvelope)
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns recoveryResponse
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns recoveryResponse
 
         val recoveryMetrics = whoopProvider.fetchRecovery(
             startDate = Date(System.currentTimeMillis() - 24 * 60 * 60 * 1000),
@@ -137,8 +127,8 @@ class WearServiceIntegrationTest {
         assertEquals("whoop_recovery", recoveryMetrics.first().source)
 
         // ===== Step 5: Disconnect =====
-        val disconnectResponse = Response.success(DisconnectResponse(status = "disconnected"))
-        coEvery { mockApi.disconnect(any(), any(), any()) } returns disconnectResponse
+        val disconnectResponse = Response.success("""{"status":"disconnected"}""".toResponseBody())
+        coEvery { mockApi.disconnect(any(), any(), any(), any(), any()) } returns disconnectResponse
 
         whoopProvider.disconnect()
 
@@ -162,7 +152,7 @@ class WearServiceIntegrationTest {
             records = listOf(mapOf("score" to 85.0, "timestamp" to "2024-01-01T12:00:00Z")),
             cursor = null
         )
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns 
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns
             Response.success(recoveryEnvelope)
 
         val recoveryData = whoopProvider.fetchRecovery()
@@ -176,7 +166,7 @@ class WearServiceIntegrationTest {
             records = listOf(mapOf("duration" to 28800.0, "timestamp" to "2024-01-01T06:00:00Z")),
             cursor = null
         )
-        coEvery { mockApi.getSleepData(any(), any(), any(), any(), any(), any(), any()) } returns 
+        coEvery { mockApi.getSleepData(any(), any(), any(), any(), any(), any(), any(), any()) } returns
             Response.success(sleepEnvelope)
 
         val sleepData = whoopProvider.fetchSleep()
@@ -190,7 +180,7 @@ class WearServiceIntegrationTest {
             records = listOf(mapOf("calories" to 500.0, "timestamp" to "2024-01-01T18:00:00Z")),
             cursor = null
         )
-        coEvery { mockApi.getWorkoutData(any(), any(), any(), any(), any(), any(), any()) } returns 
+        coEvery { mockApi.getWorkoutData(any(), any(), any(), any(), any(), any(), any(), any()) } returns
             Response.success(workoutEnvelope)
 
         val workoutData = whoopProvider.fetchWorkouts()
@@ -204,7 +194,7 @@ class WearServiceIntegrationTest {
             records = listOf(mapOf("cycle_day" to 1.0, "timestamp" to "2024-01-01T00:00:00Z")),
             cursor = null
         )
-        coEvery { mockApi.getCycleData(any(), any(), any(), any(), any(), any(), any()) } returns 
+        coEvery { mockApi.getCycleData(any(), any(), any(), any(), any(), any(), any(), any()) } returns
             Response.success(cycleEnvelope)
 
         val cycleData = whoopProvider.fetchCycles()
@@ -239,8 +229,8 @@ class WearServiceIntegrationTest {
             cursor = "next_page_token"
         )
 
-        coEvery { 
-            mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), isNull()) 
+        coEvery {
+            mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), isNull())
         } returns Response.success(envelope1)
 
         val page1 = whoopProvider.fetchRecovery(limit = 2)
@@ -259,8 +249,8 @@ class WearServiceIntegrationTest {
             cursor = null // Last page
         )
 
-        coEvery { 
-            mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), "next_page_token") 
+        coEvery {
+            mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), "next_page_token")
         } returns Response.success(envelope2)
 
         val page2 = whoopProvider.fetchRecovery(limit = 2, cursor = "next_page_token")
@@ -299,7 +289,7 @@ class WearServiceIntegrationTest {
         )
 
         val response = Response.success(envelope)
-        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any()) } returns response
+        coEvery { mockApi.getRecoveryData(any(), any(), any(), any(), any(), any(), any(), any()) } returns response
 
         // Fetch with date range
         val metrics = whoopProvider.fetchRecovery(
@@ -311,7 +301,7 @@ class WearServiceIntegrationTest {
         // Verify data returned
         assertNotNull(metrics)
         assertEquals(3, metrics.size)
-        
+
         // Verify all timestamps are within range (in milliseconds)
         val startMs = startDate.time
         val endMs = endDate.time
@@ -326,52 +316,41 @@ class WearServiceIntegrationTest {
     fun `disconnect and reconnect flow`() = runTest {
         // ===== Initial connection =====
         val authUrl = "https://api.prod.whoop.com/oauth/oauth2/auth"
-        val state = "state_123"
         val userId = "user_reconnect"
 
         val authResponse = Response.success(OAuthAuthorizeResponse(authUrl))
-        coEvery { mockApi.getAuthorizationUrl(any(), any(), any(), any(), any()) } returns authResponse
+        coEvery { mockApi.connect(any(), any()) } returns authResponse
 
         whoopProvider.connect()
-        assertTrue(!whoopProvider.isConnected()) // Not connected until code exchange
+        assertTrue(!whoopProvider.isConnected()) // Not connected until the redirect
 
-        // Exchange code
-        every { sharedPrefs.getString(match { it.contains("oauth_state") }, any()) } returns state
-        val callbackResponse = Response.success(
-            OAuthCallbackResponse(status = "success", userId = userId)
-        )
-        coEvery { mockApi.handleOAuthCallback(any(), any()) } returns callbackResponse
-
-        whoopProvider.connectWithCode("code_123", state, cloudConfig.redirectUri)
+        whoopProvider.handleDeepLinkCallback(successRedirect(userId))
         assertTrue(whoopProvider.isConnected())
 
         // ===== Disconnect =====
-        val disconnectResponse = Response.success(DisconnectResponse(status = "disconnected"))
-        coEvery { mockApi.disconnect(any(), any(), any()) } returns disconnectResponse
+        val disconnectResponse = Response.success("""{"status":"disconnected"}""".toResponseBody())
+        coEvery { mockApi.disconnect(any(), any(), any(), any(), any()) } returns disconnectResponse
 
         whoopProvider.disconnect()
         assertTrue(!whoopProvider.isConnected())
 
         // ===== Reconnect =====
-        val newState = "state_456"
-        every { sharedPrefs.getString(match { it.contains("oauth_state") }, any()) } returns newState
-        
-        coEvery { mockApi.getAuthorizationUrl(any(), any(), any(), any(), any()) } returns authResponse
         whoopProvider.connect()
+        whoopProvider.handleDeepLinkCallback(successRedirect(userId))
 
-        val newCallbackResponse = Response.success(
-            OAuthCallbackResponse(status = "success", userId = userId)
-        )
-        coEvery { mockApi.handleOAuthCallback(any(), any()) } returns newCallbackResponse
-
-        whoopProvider.connectWithCode("code_456", newState, cloudConfig.redirectUri)
-        
         // Verify reconnected
         assertTrue(whoopProvider.isConnected())
         assertEquals(userId, whoopProvider.getUserId())
     }
 
     // ========== Helper Methods ==========
+
+    private fun successRedirect(userId: String): Uri = mockk {
+        every { isHierarchical } returns true
+        every { getQueryParameter(any()) } returns null
+        every { getQueryParameter("status") } returns "success"
+        every { getQueryParameter("user_id") } returns userId
+    }
 
     private fun setPrivateField(obj: Any, fieldName: String, value: Any?) {
         val field = obj.javaClass.getDeclaredField(fieldName)

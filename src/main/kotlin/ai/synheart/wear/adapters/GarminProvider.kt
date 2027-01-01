@@ -2,25 +2,30 @@ package ai.synheart.wear.adapters
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import ai.synheart.wear.SynheartWearException
+import ai.synheart.wear.cloud.VendorCloud
+import ai.synheart.wear.cloud.VendorConnection
+import ai.synheart.wear.cloud.VendorConnectionDevices
+import ai.synheart.wear.cloud.VendorConnectionsException
+import ai.synheart.wear.cloud.VendorDisconnectException
+import ai.synheart.wear.cloud.VendorDisconnectOutcome
+import ai.synheart.wear.cloud.VendorDisconnectScope
 import ai.synheart.wear.cloud.WearServiceAPI
+import ai.synheart.wear.cloud.WearServiceClient
+import ai.synheart.wear.cloud.connectedUserId
 import ai.synheart.wear.cloud.models.GarminBackfillRequest
 import ai.synheart.wear.config.CloudConfig
 import ai.synheart.wear.models.DeviceAdapter
 import ai.synheart.wear.models.MetricType
 import ai.synheart.wear.models.WearMetrics
 import ai.synheart.wear.models.WearMetricsBuilder
-import com.google.gson.GsonBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.InternalSerializationApi
-import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 import java.text.SimpleDateFormat
 import java.util.*
-import java.util.concurrent.TimeUnit
 
 /**
  * Garmin wearable device provider
@@ -49,9 +54,9 @@ class GarminProvider internal constructor(
 
     override val vendor: DeviceAdapter = DeviceAdapter.GARMIN
 
-    private val api: WearServiceAPI = apiOverride ?: createRetrofitClient()
+    private val api: WearServiceAPI = apiOverride ?: WearServiceClient.create(cloudConfig)
+    private val cloud = VendorCloud("garmin", api, cloudConfig)
     private var userId: String? = null
-    private var oauthState: String? = null
 
     private val sharedPrefs: SharedPreferences by lazy {
         context.getSharedPreferences("synheart_garmin_${cloudConfig.appId}", Context.MODE_PRIVATE)
@@ -89,46 +94,21 @@ class GarminProvider internal constructor(
     override fun getUserId(): String? = userId
 
     /**
-     * Start OAuth flow for Garmin
+     * Start connecting the user's Garmin account.
      *
-     * Returns authorization URL that should be opened in browser.
-     * After user authorizes, Garmin redirects to service HTTPS URL,
-     * then service redirects to app's deep link with success/error.
-     *
-     * @return Authorization URL to open in browser
+     * Open the returned page in a browser. The wear service finishes the
+     * sign-in and returns to [CloudConfig.redirectUri]; pass that deep link to
+     * [handleDeepLinkCallback].
      */
-    override suspend fun connect(): String {
-        return withContext(Dispatchers.IO) {
-            try {
-                // Generate state parameter for CSRF protection
-                val state = UUID.randomUUID().toString()
-                oauthState = state
+    override suspend fun connect(): String = connect(userId = userId)
 
-                // Store state temporarily
-                saveOAuthState(state)
-
-                // Get authorization URL from Wear Service
-                // The service handles PKCE code_verifier/challenge generation
-                val response = api.getAuthorizationUrl(
-                    vendor = "garmin",
-                    redirectUri = cloudConfig.redirectUri,  // App's deep link
-                    state = state,
-                    appId = cloudConfig.appId,
-                    userId = userId  // Can be null for new connections
-                )
-
-                if (!response.isSuccessful) {
-                    throw SynheartWearException(
-                        "Failed to get Garmin authorization URL: ${response.code()} ${response.message()}"
-                    )
-                }
-
-                response.body()?.authorizationUrl
-                    ?: throw SynheartWearException("Empty authorization URL from service")
-            } catch (e: Exception) {
-                throw SynheartWearException("Failed to start Garmin OAuth flow: ${e.message}", e)
-            }
-        }
+    /**
+     * Start connecting, naming your own id for the user.
+     *
+     * @param userId your app's id for the user, or null to let the service choose
+     */
+    suspend fun connect(userId: String?): String = request("start the Garmin sign-in") {
+        cloud.authorizationUrl(userId)
     }
 
     /**
@@ -153,17 +133,9 @@ class GarminProvider internal constructor(
                 // The deep link contains the result directly
                 // The 'code' parameter here is actually the user_id for Garmin
 
-                // Validate state parameter
-                val savedState = loadOAuthState()
-                if (state != savedState && savedState != null) {
-                    android.util.Log.w("GarminProvider", "State mismatch - saved: $savedState, received: $state")
-                    // Don't throw for Garmin since state is encoded differently
-                }
-
                 // Store user ID (passed as 'code' for Garmin deep link compatibility)
                 userId = code
                 saveUserId(code)
-                clearOAuthState()
 
                 code
             } catch (e: Exception) {
@@ -192,7 +164,6 @@ class GarminProvider internal constructor(
             if (success && userId != null) {
                 this@GarminProvider.userId = userId
                 saveUserId(userId)
-                clearOAuthState()
                 userId
             } else {
                 throw SynheartWearException("Garmin OAuth failed: ${error ?: "Unknown error"}")
@@ -200,31 +171,95 @@ class GarminProvider internal constructor(
         }
     }
 
-    override suspend fun disconnect() {
-        withContext(Dispatchers.IO) {
-            val currentUserId = userId ?: return@withContext
+    /**
+     * Mark [userId] as connected, for an app that reads the redirect itself
+     * instead of passing it to [handleDeepLinkCallback].
+     */
+    fun markConnected(userId: String) {
+        this.userId = userId
+        saveUserId(userId)
+    }
 
-            // Always clear local state first
+    /**
+     * Read the redirect that ends the sign-in.
+     *
+     * @param uri the deep link your app was opened with
+     * @return the connected user id, or null when [uri] is not such a redirect
+     * @throws SynheartWearException when the sign-in failed
+     */
+    fun handleDeepLinkCallback(uri: Uri): String? {
+        if (!uri.isHierarchical) return null
+        return connectedUserId(
+            vendor = "Garmin",
+            status = uri.getQueryParameter("status"),
+            success = uri.getQueryParameter("success"),
+            userId = uri.getQueryParameter("user_id"),
+            error = uri.getQueryParameter("error"),
+        )?.also(::markConnected)
+    }
+
+    /**
+     * Remove the whole connection, on every device.
+     *
+     * @throws SynheartWearException when the service refused or could not be
+     *   reached. The user then stays connected, so a retry is possible.
+     */
+    override suspend fun disconnect() {
+        disconnect(VendorDisconnectScope.ALL)
+    }
+
+    /**
+     * Disconnect, and say how the service accepted it.
+     *
+     * @param scope the whole connection, or only this device
+     * @param deviceId this device's id. Needed for [VendorDisconnectScope.DEVICE]
+     *   when authenticating with an API key; a signed request identifies the device.
+     * @throws ai.synheart.wear.cloud.VendorDisconnectException when the service
+     *   refused. The user then stays connected, because the connection may still exist.
+     */
+    suspend fun disconnect(
+        scope: VendorDisconnectScope,
+        deviceId: String? = null,
+    ): VendorDisconnectOutcome = request("disconnect Garmin") {
+        val user = userId ?: return@request VendorDisconnectOutcome.ALREADY_DISCONNECTED
+        cloud.disconnect(user, scope, deviceId).also {
             userId = null
             clearUserId()
-
-            // Then try to notify server
-            // For Garmin, this also calls Garmin's DELETE /user/registration API
-            try {
-                api.disconnect(
-                    vendor = "garmin",
-                    userId = currentUserId,
-                    appId = cloudConfig.appId
-                )
-            } catch (e: Exception) {
-                // Log but don't throw - local state is already cleared
-                android.util.Log.w(
-                    "GarminProvider",
-                    "Failed to notify server of Garmin disconnection: ${e.message}"
-                )
-            }
         }
     }
+
+    /**
+     * The user's vendor connections, every vendor included. Empty when there
+     * are none or nobody is connected. With a signed request, only the
+     * connections this device completed.
+     */
+    suspend fun listConnections(): List<VendorConnection> = request("list connections") {
+        userId?.let { cloud.connections(it) }.orEmpty()
+    }
+
+    /**
+     * The devices bound to the user's Garmin connection. Null when there is no
+     * connection, or this device is not bound to it; the service answers both
+     * the same way.
+     */
+    suspend fun listDevices(): VendorConnectionDevices? = request("list Garmin devices") {
+        userId?.let { cloud.devices(it) }
+    }
+
+    private suspend fun <T> request(what: String, block: suspend () -> T): T =
+        withContext(Dispatchers.IO) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: VendorDisconnectException) {
+                throw e
+            } catch (e: VendorConnectionsException) {
+                throw e
+            } catch (e: Exception) {
+                throw SynheartWearException("Failed to $what: ${e.message}", e)
+            }
+        }
 
     /**
      * Fetch recovery data from Garmin
@@ -497,7 +532,8 @@ class GarminProvider internal constructor(
                     summaryType = summaryType.value,
                     appId = cloudConfig.appId,
                     start = startDate?.toRFC3339(),
-                    end = endDate?.toRFC3339()
+                    end = endDate?.toRFC3339(),
+                    projectId = cloudConfig.projectId
                 )
 
                 if (!response.isSuccessful) {
@@ -956,35 +992,6 @@ class GarminProvider internal constructor(
 
     // ============= Utility Methods =============
 
-    private fun createRetrofitClient(): WearServiceAPI {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = if (cloudConfig.enableDebugLogging) {
-                HttpLoggingInterceptor.Level.BODY
-            } else {
-                HttpLoggingInterceptor.Level.NONE
-            }
-        }
-
-        val okHttpClient = OkHttpClient.Builder()
-            .addInterceptor(loggingInterceptor)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
-
-        val gson = GsonBuilder()
-            .setLenient()
-            .create()
-
-        val retrofit = Retrofit.Builder()
-            .baseUrl(cloudConfig.baseUrl)
-            .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-
-        return retrofit.create(WearServiceAPI::class.java)
-    }
-
     private fun ensureConnected() {
         if (userId == null) {
             throw SynheartWearException(
@@ -1003,18 +1010,6 @@ class GarminProvider internal constructor(
 
     private fun clearUserId() {
         sharedPrefs.edit().remove("user_id").apply()
-    }
-
-    private fun saveOAuthState(state: String) {
-        sharedPrefs.edit().putString("oauth_state", state).apply()
-    }
-
-    private fun loadOAuthState(): String? {
-        return sharedPrefs.getString("oauth_state", null)
-    }
-
-    private fun clearOAuthState() {
-        sharedPrefs.edit().remove("oauth_state").apply()
     }
 
     private fun Date.toRFC3339(): String {

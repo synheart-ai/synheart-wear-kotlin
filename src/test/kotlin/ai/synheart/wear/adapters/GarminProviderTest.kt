@@ -86,13 +86,7 @@ class GarminProviderTest {
         val expectedUrl = "https://connect.garmin.com/oauth2Confirm?client_id=xxx"
 
         coEvery {
-            mockApi.getAuthorizationUrl(
-                vendor = eq("garmin"),
-                redirectUri = eq(cloudConfig.redirectUri),
-                state = any(),
-                appId = eq(cloudConfig.appId),
-                userId = any()
-            )
+            mockApi.connect("garmin", any())
         } returns Response.success(OAuthAuthorizeResponse(expectedUrl))
 
         val result = provider.connect()
@@ -103,13 +97,7 @@ class GarminProviderTest {
     @Test
     fun `connect should throw exception on API error`(): Unit = runBlocking {
         coEvery {
-            mockApi.getAuthorizationUrl(
-                vendor = eq("garmin"),
-                redirectUri = any(),
-                state = any(),
-                appId = any(),
-                userId = any()
-            )
+            mockApi.connect("garmin", any())
         } returns Response.error(
             500,
             "Server error".toResponseBody("text/plain".toMediaType())
@@ -161,9 +149,11 @@ class GarminProviderTest {
             mockApi.disconnect(
                 vendor = eq("garmin"),
                 userId = eq("test-user"),
-                appId = eq(cloudConfig.appId)
+                appId = eq(cloudConfig.appId),
+                scope = eq("all"),
+                deviceId = any()
             )
-        } returns Response.success(DisconnectResponse("disconnected"))
+        } returns Response.success("""{"status":"disconnected"}""".toResponseBody())
 
         connectedProvider.disconnect()
 

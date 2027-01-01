@@ -1,6 +1,7 @@
 package ai.synheart.wear.cloud
 
 import ai.synheart.wear.cloud.models.*
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.*
 
@@ -19,7 +20,24 @@ internal interface WearServiceAPI {
     // ============= OAuth Endpoints =============
 
     /**
+     * Start connecting a vendor account.
+     *
+     * Returns the page to open in a browser. The service handles the vendor's
+     * callback and then returns to the redirect URI.
+     *
+     * @param vendor Vendor type (whoop, garmin)
+     */
+    @POST("v1/auth/connect/{vendor}")
+    suspend fun connect(
+        @Path("vendor") vendor: String,
+        @Body request: ConnectRequest
+    ): Response<OAuthAuthorizeResponse>
+
+    /**
      * Get OAuth authorization URL for a vendor
+     *
+     * Only Fitbit and Oura still use this; the service no longer serves it for
+     * WHOOP and Garmin, which use [connect].
      *
      * For WHOOP: Returns standard OAuth2 authorization URL
      * For Garmin: Returns OAuth2 PKCE authorization URL (service handles code_verifier)
@@ -30,7 +48,7 @@ internal interface WearServiceAPI {
      * @param appId Application ID
      * @param userId User ID (optional)
      */
-    @GET("/v1/{vendor}/oauth/authorize")
+    @GET("v1/{vendor}/oauth/authorize")
     suspend fun getAuthorizationUrl(
         @Path("vendor") vendor: String,
         @Query("redirect_uri") redirectUri: String,
@@ -45,7 +63,7 @@ internal interface WearServiceAPI {
      * @param vendor Vendor type (whoop, garmin, fitbit)
      * @param request OAuth callback request containing code, state, and redirect_uri
      */
-    @POST("/v1/{vendor}/oauth/callback")
+    @POST("v1/{vendor}/oauth/callback")
     suspend fun handleOAuthCallback(
         @Path("vendor") vendor: String,
         @Body request: OAuthCallbackRequest
@@ -57,13 +75,34 @@ internal interface WearServiceAPI {
      * @param vendor Vendor type (whoop, garmin, fitbit)
      * @param userId User ID
      * @param appId Application ID
+     * @param scope What to remove: `all` or `device`
+     * @param deviceId Needed for the `device` scope when authenticating with an API key
      */
-    @DELETE("/v1/{vendor}/oauth/disconnect")
+    @DELETE("v1/{vendor}/oauth/disconnect")
     suspend fun disconnect(
         @Path("vendor") vendor: String,
         @Query("user_id") userId: String,
-        @Query("app_id") appId: String
-    ): Response<DisconnectResponse>
+        @Query("app_id") appId: String,
+        @Query("scope") scope: String? = null,
+        @Query("device_id") deviceId: String? = null
+    ): Response<ResponseBody>
+
+    // ============= Connections =============
+
+    /** The user's vendor connections, every vendor included. */
+    @GET("v1/connections")
+    suspend fun getConnections(
+        @Query("app_id") appId: String,
+        @Query("user_id") userId: String
+    ): Response<ResponseBody>
+
+    /** The devices bound to the user's connection with [vendor]. */
+    @GET("v1/connections/{vendor}/devices")
+    suspend fun getConnectionDevices(
+        @Path("vendor") vendor: String,
+        @Query("app_id") appId: String,
+        @Query("user_id") userId: String
+    ): Response<ResponseBody>
 
     // ============= Data Endpoints =============
 
@@ -78,7 +117,7 @@ internal interface WearServiceAPI {
      * @param limit Number of records (default: 100, max: 1000)
      * @param cursor Pagination cursor
      */
-    @GET("/v1/{vendor}/data/{user_id}/recovery")
+    @GET("v1/{vendor}/data/{user_id}/recovery")
     suspend fun getRecoveryData(
         @Path("vendor") vendor: String,
         @Path("user_id") userId: String,
@@ -86,7 +125,8 @@ internal interface WearServiceAPI {
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int? = null,
-        @Query("cursor") cursor: String? = null
+        @Query("cursor") cursor: String? = null,
+        @Query("project_id") projectId: String? = null
     ): Response<RecoveryEnvelope>
 
     /**
@@ -100,7 +140,7 @@ internal interface WearServiceAPI {
      * @param limit Number of records (default: 100, max: 1000)
      * @param cursor Pagination cursor
      */
-    @GET("/v1/{vendor}/data/{user_id}/sleep")
+    @GET("v1/{vendor}/data/{user_id}/sleep")
     suspend fun getSleepData(
         @Path("vendor") vendor: String,
         @Path("user_id") userId: String,
@@ -108,7 +148,8 @@ internal interface WearServiceAPI {
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int? = null,
-        @Query("cursor") cursor: String? = null
+        @Query("cursor") cursor: String? = null,
+        @Query("project_id") projectId: String? = null
     ): Response<SleepEnvelope>
 
     /**
@@ -122,7 +163,7 @@ internal interface WearServiceAPI {
      * @param limit Number of records (default: 100, max: 1000)
      * @param cursor Pagination cursor
      */
-    @GET("/v1/{vendor}/data/{user_id}/workouts")
+    @GET("v1/{vendor}/data/{user_id}/workouts")
     suspend fun getWorkoutData(
         @Path("vendor") vendor: String,
         @Path("user_id") userId: String,
@@ -130,7 +171,8 @@ internal interface WearServiceAPI {
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int? = null,
-        @Query("cursor") cursor: String? = null
+        @Query("cursor") cursor: String? = null,
+        @Query("project_id") projectId: String? = null
     ): Response<WorkoutEnvelope>
 
     /**
@@ -144,7 +186,7 @@ internal interface WearServiceAPI {
      * @param limit Number of records (default: 100, max: 1000)
      * @param cursor Pagination cursor
      */
-    @GET("/v1/{vendor}/data/{user_id}/cycles")
+    @GET("v1/{vendor}/data/{user_id}/cycles")
     suspend fun getCycleData(
         @Path("vendor") vendor: String,
         @Path("user_id") userId: String,
@@ -152,7 +194,8 @@ internal interface WearServiceAPI {
         @Query("start") start: String? = null,
         @Query("end") end: String? = null,
         @Query("limit") limit: Int? = null,
-        @Query("cursor") cursor: String? = null
+        @Query("cursor") cursor: String? = null,
+        @Query("project_id") projectId: String? = null
     ): Response<CycleEnvelope>
 
     // ============= Integration Endpoints =============
@@ -163,7 +206,7 @@ internal interface WearServiceAPI {
      * @param vendor Vendor type (whoop, garmin, fitbit)
      * @param request Integration configuration
      */
-    @POST("/v1/integrations/{vendor}")
+    @POST("v1/integrations/{vendor}")
     suspend fun upsertIntegration(
         @Path("vendor") vendor: String,
         @Body request: UpsertIntegrationRequest
@@ -175,7 +218,7 @@ internal interface WearServiceAPI {
      * @param vendor Vendor type (whoop, garmin, fitbit)
      * @param appId Application ID
      */
-    @GET("/v1/integrations/{vendor}")
+    @GET("v1/integrations/{vendor}")
     suspend fun getIntegration(
         @Path("vendor") vendor: String,
         @Query("app_id") appId: String
@@ -209,13 +252,14 @@ internal interface WearServiceAPI {
      * @param start Start time (RFC3339 format, UTC)
      * @param end End time (RFC3339 format, UTC)
      */
-    @GET("/v1/garmin/data/{user_id}/{summary_type}")
+    @GET("v1/garmin/data/{user_id}/{summary_type}")
     suspend fun getGarminData(
         @Path("user_id") userId: String,
         @Path("summary_type") summaryType: String,
         @Query("app_id") appId: String,
         @Query("start") start: String? = null,
-        @Query("end") end: String? = null
+        @Query("end") end: String? = null,
+        @Query("project_id") projectId: String? = null
     ): Response<GarminDataEnvelope>
 
     /**
@@ -234,7 +278,7 @@ internal interface WearServiceAPI {
      * @param summaryType One of the 12 Garmin summary types
      * @param request Backfill request with date range (max 90 days)
      */
-    @POST("/v1/garmin/backfill/{user_id}/{summary_type}")
+    @POST("v1/garmin/backfill/{user_id}/{summary_type}")
     suspend fun requestGarminBackfill(
         @Path("user_id") userId: String,
         @Path("summary_type") summaryType: String,
@@ -251,7 +295,7 @@ internal interface WearServiceAPI {
      * @param appId Application ID
      * @param baseUrl Base URL (optional, defaults to request host)
      */
-    @GET("/v1/garmin/webhooks/url")
+    @GET("v1/garmin/webhooks/url")
     suspend fun getGarminWebhookUrls(
         @Query("app_id") appId: String,
         @Query("base_url") baseUrl: String? = null
@@ -265,7 +309,7 @@ internal interface WearServiceAPI {
      * @param userId User ID (your system's user ID)
      * @param appId Application ID
      */
-    @GET("/v1/garmin/data/{user_id}/user_id")
+    @GET("v1/garmin/data/{user_id}/user_id")
     suspend fun getGarminUserId(
         @Path("user_id") userId: String,
         @Query("app_id") appId: String
@@ -280,7 +324,7 @@ internal interface WearServiceAPI {
      * @param userId User ID
      * @param appId Application ID
      */
-    @GET("/v1/garmin/data/{user_id}/user_permissions")
+    @GET("v1/garmin/data/{user_id}/user_permissions")
     suspend fun getGarminUserPermissions(
         @Path("user_id") userId: String,
         @Query("app_id") appId: String

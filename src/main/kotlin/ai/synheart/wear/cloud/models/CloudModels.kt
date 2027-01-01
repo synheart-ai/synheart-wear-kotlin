@@ -11,6 +11,18 @@ internal data class OAuthAuthorizeResponse(
 )
 
 /**
+ * Starts connecting a vendor account
+ */
+internal data class ConnectRequest(
+    @SerializedName("app_id")
+    val appId: String,
+    @SerializedName("user_id")
+    val userId: String?,
+    @SerializedName("redirect_uri")
+    val redirectUri: String?
+)
+
+/**
  * OAuth callback request to exchange authorization code for tokens
  */
 internal data class OAuthCallbackRequest(
@@ -42,7 +54,7 @@ internal data class RecoveryEnvelope(
     val appId: String,
     @SerializedName("user_id")
     val userId: String,
-    @SerializedName("records")
+    @SerializedName("records", alternate = ["data", "items"])
     val records: List<Map<String, Any>>,
     @SerializedName("cursor")
     val cursor: String?
@@ -58,7 +70,7 @@ internal data class SleepEnvelope(
     val appId: String,
     @SerializedName("user_id")
     val userId: String,
-    @SerializedName("records")
+    @SerializedName("records", alternate = ["data", "items"])
     val records: List<Map<String, Any>>,
     @SerializedName("cursor")
     val cursor: String?
@@ -74,7 +86,7 @@ internal data class WorkoutEnvelope(
     val appId: String,
     @SerializedName("user_id")
     val userId: String,
-    @SerializedName("records")
+    @SerializedName("records", alternate = ["data", "items"])
     val records: List<Map<String, Any>>,
     @SerializedName("cursor")
     val cursor: String?
@@ -90,18 +102,10 @@ internal data class CycleEnvelope(
     val appId: String,
     @SerializedName("user_id")
     val userId: String,
-    @SerializedName("records")
+    @SerializedName("records", alternate = ["data", "items"])
     val records: List<Map<String, Any>>,
     @SerializedName("cursor")
     val cursor: String?
-)
-
-/**
- * Disconnect response
- */
-internal data class DisconnectResponse(
-    @SerializedName("status")
-    val status: String
 )
 
 /**
@@ -177,7 +181,7 @@ internal data class GarminDataEnvelope(
     val userId: String,
     @SerializedName("summary_type")
     val summaryType: String,
-    @SerializedName("records")
+    @SerializedName("records", alternate = ["data", "items"])
     val records: List<Map<String, Any>>,
     @SerializedName("cursor")
     val cursor: String? = null
@@ -190,9 +194,9 @@ internal data class GarminDataEnvelope(
 internal data class GarminBackfillRequest(
     @SerializedName("app_id")
     val appId: String,
-    @SerializedName("start")
+    @SerializedName("start_time")
     val start: String,  // RFC3339 format
-    @SerializedName("end")
+    @SerializedName("end_time")
     val end: String     // RFC3339 format
 )
 

@@ -4,21 +4,16 @@ import android.content.Context
 import android.content.SharedPreferences
 import ai.synheart.wear.SynheartWearException
 import ai.synheart.wear.cloud.WearServiceAPI
+import ai.synheart.wear.cloud.WearServiceClient
 import ai.synheart.wear.cloud.models.OAuthCallbackRequest
 import ai.synheart.wear.config.CloudConfig
 import ai.synheart.wear.models.DeviceAdapter
 import ai.synheart.wear.models.WearMetrics
-import com.google.gson.GsonBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.InternalSerializationApi
-import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 import java.text.SimpleDateFormat
 import java.util.*
-import java.util.concurrent.TimeUnit
 
 /**
  * Oura cloud provider. Reuses the vendor-templated Retrofit endpoints
@@ -40,7 +35,7 @@ class OuraProvider internal constructor(
 
     override val vendor: DeviceAdapter = DeviceAdapter.OURA
 
-    private val api: WearServiceAPI = apiOverride ?: createRetrofitClient()
+    private val api: WearServiceAPI = apiOverride ?: WearServiceClient.create(cloudConfig)
     private var userId: String? = null
 
     private val sharedPrefs: SharedPreferences by lazy {
@@ -290,26 +285,6 @@ class OuraProvider internal constructor(
 
     private fun ensureConnected() {
         if (userId == null) throw SynheartWearException("Not connected to Oura. Call connect() first.")
-    }
-
-    private fun createRetrofitClient(): WearServiceAPI {
-        val logging = HttpLoggingInterceptor().apply {
-            level = if (cloudConfig.enableDebugLogging) HttpLoggingInterceptor.Level.BODY
-            else HttpLoggingInterceptor.Level.NONE
-        }
-        val client = OkHttpClient.Builder()
-            .addInterceptor(logging)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
-        val gson = GsonBuilder().setLenient().create()
-        return Retrofit.Builder()
-            .baseUrl(cloudConfig.baseUrl)
-            .client(client)
-            .addConverterFactory(GsonConverterFactory.create(gson))
-            .build()
-            .create(WearServiceAPI::class.java)
     }
 
     private fun Date.toRFC3339(): String {

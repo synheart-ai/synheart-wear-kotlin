@@ -4,9 +4,12 @@ import android.content.Context
 import android.util.Log
 import ai.synheart.wear.backfill.HealthHistoryReader
 import ai.synheart.wear.backfill.OvernightPhysiologySummary
+import ai.synheart.wear.backfill.SleepKind
 import ai.synheart.wear.backfill.SleepNightSummary
+import ai.synheart.wear.backfill.SleepSegment
 import ai.synheart.wear.backfill.SleepWindow
 import ai.synheart.wear.backfill.summarizeOvernight
+import ai.synheart.wear.backfill.summarizeSleepNights
 import ai.synheart.wear.models.*
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.health.connect.client.HealthConnectClient
@@ -396,43 +399,12 @@ class HealthConnectAdapter(
         zone: ZoneId,
     ): Map<LocalDate, SleepNightSummary> {
         ensureClient()
-        val records = readSleepSessions(start, end)
-
-        val byDay = mutableMapOf<LocalDate, MutableList<SleepSessionRecord>>()
-        for (r in records) {
-            val wakeDay = r.endTime.atZone(zone).toLocalDate()
-            byDay.getOrPut(wakeDay) { mutableListOf() }.add(r)
+        val segments = readSleepSessions(start, end).flatMap { session ->
+            session.stages.mapNotNull { stage ->
+                sleepKind(stage.stage)?.let { SleepSegment(it, stage.startTime, stage.endTime) }
+            } + SleepSegment(SleepKind.SESSION, session.startTime, session.endTime)
         }
-
-        return byDay.mapValues { (_, sessions) ->
-            var asleep = 0.0
-            var deep: Double? = null
-            var rem: Double? = null
-            for (session in sessions) {
-                if (session.stages.isEmpty()) {
-                    asleep += minutesBetween(session.startTime, session.endTime)
-                    continue
-                }
-                for (stage in session.stages) {
-                    val mins = minutesBetween(stage.startTime, stage.endTime)
-                    when (stage.stage) {
-                        SleepSessionRecord.STAGE_TYPE_AWAKE,
-                        SleepSessionRecord.STAGE_TYPE_OUT_OF_BED,
-                        SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> Unit
-                        SleepSessionRecord.STAGE_TYPE_DEEP -> {
-                            asleep += mins
-                            deep = (deep ?: 0.0) + mins
-                        }
-                        SleepSessionRecord.STAGE_TYPE_REM -> {
-                            asleep += mins
-                            rem = (rem ?: 0.0) + mins
-                        }
-                        else -> asleep += mins // LIGHT, SLEEPING, UNKNOWN
-                    }
-                }
-            }
-            SleepNightSummary(asleep, deep, rem)
-        }
+        return summarizeSleepNights(segments, zone)
     }
 
     /**
@@ -497,8 +469,17 @@ class HealthConnectAdapter(
         }
     }
 
-    private fun minutesBetween(start: Instant, end: Instant): Double =
-        (end.toEpochMilli() - start.toEpochMilli()) / 60_000.0
+    /** Null for a stage that says nothing about sleep. */
+    private fun sleepKind(stage: Int): SleepKind? = when (stage) {
+        SleepSessionRecord.STAGE_TYPE_SLEEPING -> SleepKind.ASLEEP
+        SleepSessionRecord.STAGE_TYPE_LIGHT -> SleepKind.LIGHT
+        SleepSessionRecord.STAGE_TYPE_DEEP -> SleepKind.DEEP
+        SleepSessionRecord.STAGE_TYPE_REM -> SleepKind.REM
+        SleepSessionRecord.STAGE_TYPE_AWAKE,
+        SleepSessionRecord.STAGE_TYPE_OUT_OF_BED,
+        SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> SleepKind.AWAKE
+        else -> null
+    }
 
     /**
      * Get detailed availability status

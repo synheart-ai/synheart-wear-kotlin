@@ -16,20 +16,31 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Per-night sleep summary keyed by local wake-day (the day the sleep
- * session ended in [ZoneId]).
+ * Summary of one night, keyed by local wake-day (the day it ended in
+ * [ZoneId]). Sleep less than 90 minutes apart is one night; a day with more
+ * than one, such as a nap, keeps the longest.
  *
- * - [totalAsleepMinutes] excludes AWAKE / OUT_OF_BED / AWAKE_IN_BED
- *   stages when stage data is present. Falls back to session duration
- *   when stages are absent.
- * - [deepMinutes] / [remMinutes] are null when the source didn't
- *   classify stages (e.g. devices that only emit a sleep session
- *   without stage breakdown).
+ * @property totalAsleepMinutes the sleep stages added up, else the time
+ *   recorded as asleep, else the length of the session. Time recorded only as
+ *   awake or in bed never counts.
+ * @property deepMinutes null when the source recorded none
+ * @property remMinutes null when the source recorded none
+ * @property lightMinutes null when the source recorded none
+ * @property sleepLatencyMinutes time from the start of the night to the first
+ *   sleep; null when the source doesn't show one
+ * @property sleepStart first sleep, or the start of the night when nothing in
+ *   it says asleep
+ * @property sleepEnd end of the last sleep, or of the night
  */
 data class SleepNightSummary(
     val totalAsleepMinutes: Double,
     val deepMinutes: Double?,
     val remMinutes: Double?,
+    val lightMinutes: Double? = null,
+    val awakeMinutes: Double = 0.0,
+    val sleepLatencyMinutes: Double? = null,
+    val sleepStart: Instant? = null,
+    val sleepEnd: Instant? = null,
 )
 
 /**

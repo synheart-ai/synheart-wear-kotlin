@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+### Added
+- **App key and request signing for the cloud.** `CloudConfig` takes `apiKey`,
+  `projectId` and `signRequest`. Requests carry the app id and key, or the
+  signer's headers instead. Before, they carried neither.
+- `WhoopProvider` and `GarminProvider`: `handleDeepLinkCallback(uri)` and
+  `markConnected` finish a sign-in from the redirect.
+- `SynheartWear.whoop` and `SynheartWear.garmin`, as the README describes.
+- `disconnect(scope, deviceId)` returns a `VendorDisconnectOutcome` and can unbind
+  only this device. `listConnections` and `listDevices` list the user's vendor
+  connections and the devices bound to them.
+- `SleepNightSummary` has `lightMinutes`, `awakeMinutes`, `sleepLatencyMinutes`,
+  `sleepStart` and `sleepEnd`.
+
+### Fixed
+- **WHOOP and Garmin sign-in works.** `connect()` called a route the service no
+  longer has. It now uses `auth/connect/{vendor}`. The default base URL also crashed
+  the client, and its `/wear` path was dropped.
+- **A failed WHOOP or Garmin disconnect no longer looks like success.** When the
+  service refuses, `disconnect()` throws a `VendorDisconnectException`,
+  and the user stays connected. Before, the failure was ignored and the connection stayed on the server.
+- A Garmin backfill names its dates `start_time` and `end_time`, as the service
+  expects.
+- WHOOP records read the values nested under `score`, so HRV, resting heart rate
+  and sleep stages are no longer missing.
+- **One night is one night.** `fetchSleepNights` added naps, and a
+  second app's copy of the night, to the total. It now reports the longest night
+  per wake day.
+
+### Changed
+- `WhoopProvider.connectWithCode` is deprecated and always throws: the service
+  exchanges the code itself. Pass the redirect to `handleDeepLinkCallback`.
+
 ## [0.4.5] - 2026-11-17
 
 ### Fixed
